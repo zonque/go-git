@@ -34,6 +34,10 @@ type scannerReader struct {
 	base      int64
 	filled    int64
 	committed int64
+	// hashedTo, when set, is the offset up to which bytes have been hashed
+	// already, so that re-reading them does not hash them twice. Seek and
+	// Reset clear it.
+	hashedTo int64
 	// pending[head:] holds bytes that entered rbuf but are not hashed yet.
 	pending []byte
 	head    int
@@ -92,6 +96,7 @@ func (r *scannerReader) resetTracking() {
 func (r *scannerReader) Reset(reader io.Reader) {
 	r.reader = reader
 	r.offset = 0
+	r.hashedTo = 0
 
 	seeker, ok := r.reader.(io.ReadSeeker)
 	r.seeker = seeker
@@ -116,9 +121,16 @@ func (r *scannerReader) commit() error {
 		r.committed = consumed
 		return nil
 	}
-	_, err := r.crc.Write(r.pending[r.head : r.head+int(k)])
+	chunk := r.pending[r.head : r.head+int(k)]
+	if seen := r.hashedTo - (r.base + r.committed); seen > 0 {
+		chunk = chunk[min(seen, k):]
+	}
 	r.head += int(k)
 	r.committed = consumed
+	if len(chunk) == 0 {
+		return nil
+	}
+	_, err := r.crc.Write(chunk)
 	return err
 }
 
@@ -159,6 +171,7 @@ func (r *scannerReader) Seek(offset int64, whence int) (int64, error) {
 	}
 
 	var err error
+	r.hashedTo = 0
 	r.offset, err = r.seeker.Seek(offset, whence)
 	r.resetTracking()
 

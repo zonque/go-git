@@ -344,10 +344,17 @@ func (r *Scanner) WriteObject(oh *ObjectHeader, writer io.Writer) error {
 
 func (r *Scanner) inflateContent(contentOffset int64, writer io.Writer, declaredSize int64) error {
 	bounded := &boundedWriter{w: writer, limit: declaredSize}
+	// Everything before hashedTo has gone to the pack hash once; the
+	// object's bytes must not go there again.
+	if err := r.Flush(); err != nil {
+		return err
+	}
+	hashedTo := max(r.hashedTo, r.offset)
 	_, err := r.Seek(contentOffset, io.SeekStart)
 	if err != nil {
 		return err
 	}
+	r.hashedTo = hashedTo
 
 	// See objectEntry for why zlib reads rbuf directly.
 	zr, err := gogitsync.GetZlibReader(r.scannerReader.rbuf)

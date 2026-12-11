@@ -148,6 +148,30 @@ func TestScannerOffsetAfterWriteObject(t *testing.T) {
 	assert.Equal(t, entries[1].CRC32, second.Crc32)
 }
 
+func TestScannerChecksumAfterWriteObject(t *testing.T) {
+	t.Parallel()
+
+	s := NewScanner(mustPackfile(t, fixtures.Basic().One()))
+	written := 0
+	for s.Scan() {
+		if s.Data().Section != ObjectSection {
+			continue
+		}
+		oh := s.Data().Value().(ObjectHeader)
+		if oh.Type.IsDelta() {
+			continue
+		}
+
+		var content bytes.Buffer
+		require.NoError(t, s.WriteObject(&oh, &content))
+		require.Equal(t, oh.Size, int64(content.Len()))
+		written++
+	}
+
+	require.NoError(t, s.Error())
+	require.Positive(t, written)
+}
+
 func BenchmarkScannerBasic(b *testing.B) {
 	f := mustPackfile(b, fixtures.Basic().One())
 	scanner := NewScanner(f)
